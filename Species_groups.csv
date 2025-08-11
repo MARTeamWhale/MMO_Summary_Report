@@ -1,0 +1,34 @@
+Species,Group,SAR
+Atlantic white-sided dolphin,Dolphin,N
+Basking shark,Fish,N
+Blue whale,Baleen,Y
+Bottlenose dolphin,Dolphin,N
+Common dolphin,Dolphin,N
+Fin whale,Baleen,Y
+Fin/sei whale,Baleen,N
+Grey seal,Seal,N
+Harbour porpoise,Dolphin,N
+Harbour seal,Seal,N
+Humpback whale,Baleen,N
+Killer whale,Dolphin,N
+Leatherback turtle,Turtle,Y
+Minke whale,Baleen,N
+Mola mola,Fish,N
+North Atlantic right whale,Baleen,Y
+Northern bottlenose whale,BeakedSp,Y
+Pilot whale,Pilot,N
+Sei whale,Baleen,N
+Sowerby's beaked whale,BeakedSp,Y
+Sperm whale,BeakedSp,N
+Spinner dolphin,Dolphin,N
+Spotted dolphin,Dolphin,N
+Striped dolphin,Dolphin,N
+Tuna,Fish,N
+Unknown cetacean,UnkWhale,N
+Unknown dolphin,UnkDol,N
+Unknown seal,Seal,N
+Unknown shark,Fish,N
+Unknown turtle,Turtle,N
+Unknown whale,UnkWhale,N
+White-beaked dolphin,Dolphin,N
+Other,Other,N

@@ -1,0 +1,501 @@
+---
+title: "Marine Mammal Summary Report"
+author: "Team Whale"
+date: 'Date created: `r Sys.Date()`'
+output:
+  word_document:
+    reference_docx: word_styles_reference_01.docx
+    fig_caption: true
+format: pipe
+params:
+  year:
+  ship_name: 
+  cruise_no:
+  MMO_type: 
+  laptop_used: 
+  tablet_used:
+always_allow_html: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE) # sets global defaults
+
+# load packages
+library(pacman)
+pacman::p_load(here, tidyverse, lubridate, kableExtra, tinytex, flextable, RColorBrewer, crul, stringr, readr, readxl,sf,mapdata,marmap,ggspatial,ggnewscale,ggpattern,BiocManager)
+
+# set dplyr not to display 'summarise' messages
+options(dplyr.summarise.inform = FALSE)
+```
+
+```{r effort input, echo=FALSE, include=FALSE}
+
+data.input <- list.files(paste0(r"(R:\Science\CetaceanOPPNoise\CetaceanOPPNoise_1\Field_Data\)",params$year,"\\",params$cruise_no,
+                                "\\MMO\\MMO_DATA\\"), pattern = "*.xlsx", full.names = TRUE)
+
+effort.in <- data.input %>% 
+  lapply(read_excel, sheet=1) %>%# Store all files in list
+  bind_rows() %>% 
+  mutate(DateT = as_datetime(DateT, format = "%d/%m/%y %H:%M:%S")) 
+
+effort<- effort.in %>% 
+  arrange(DateT) %>%
+  # Calculate time difference to next row in hours
+  mutate(duration_hours = as.numeric(lead(DateT) - DateT, units = "hours")) %>%
+  # Remove last row if it has NA duration (no next row)
+  filter(!is.na(duration_hours)) %>% 
+  group_by(Effort_type, Vessel_act) %>%
+  summarize(total_hours = round(sum(duration_hours),0)) %>%
+  ungroup()
+
+```
+
+```{r sightings input, echo=FALSE, include=FALSE}
+
+sight.in <- data.input %>% 
+  lapply(read_excel, sheet=3) %>%# Store all files in list
+  bind_rows() %>% 
+  mutate(DateT = as_datetime(DateT, format = "%d/%m/%y %H:%M:%S"))
+
+species <- read_csv(here("Species_groups.csv"))
+names(species$Species)<-species$Group
+
+# prepare sightings data
+
+sightcsv<-sight.in %>%
+  mutate(ID_cert_group = case_when(ID_cert=="Definite"~"Definite",
+         ID_cert=="Probable"~"ProbPoss",
+         is.na(ID_cert)~"None")) %>% 
+  left_join(species, by=c("Species"="Species"))
+
+# summarize sightings by species and ID certainty
+sightsummary<-sightcsv %>% 
+  transmute(Sighting_no,Start_pos,Species,ID_cert,ID_cert_group, Group, SAR) %>% 
+  group_by(Species, ID_cert, Group, SAR) %>% 
+  summarize(count=n()) %>% 
+  ungroup()
+
+
+```
+
+This is a summary report of all marine life sightings on the `r params$year` cruise on the `r params$ship_name`.
+
+```{r MMO details, results = 'asis'}
+MMOs.in <- read_csv(here("MMO_options.csv"),show_col_types = FALSE)
+
+MMOs <- MMOs.in %>% 
+  filter(Option == params$MMO_type)
+
+cat(MMOs$Description)
+```
+
+```{r tablet_option, echo=FALSE, include=FALSE}
+equip.in <- read_csv(here("Equipment_options.csv"))
+
+equip.used <- equip.in %>% 
+  filter(if(params$laptop_used & params$tablet_used) Equipment == "both"
+         else if(params$laptop_used & !params$tablet_used) Equipment =="laptop"
+         else Equipment == "tablet")
+
+```
+\
+Marine mammal sightings data were recorded on `r equip.used %>% pull(Description)` using a custom-written MATLAB-based data entry program developed by H. Whitehead of Dalhousie University, and customized by J. Stanistreet and W. Beslin prior to the cruise. Information collected for each sighting included the following: 1) Date and time, in UTC; 2) latitude and longitude of the vessel, obtained from a USB GPS unit connected to the laptop; 3) estimated bearing to sighting relative to the ship’s current heading; 4) approximate distance to sighting, estimated using range sticks when a clear horizon was visible; 5) species identification and species ID certainty (definite, probable, or possible); 6) minimum, maximum, and best estimate of group size; 7) number of calves or juveniles present; 8) animal behaviour, if known; 9) camera frame numbers corresponding to any photographs taken; and 10) additional comments about the sighting. Information on survey effort and environmental conditions was recorded at every MMO rotation and whenever there was a notable change in environmental conditions or vessel activity.
+\
+\
+Surveys were conducted throughout daylight hours on `r as.numeric(difftime(max(as_date(effort.in$DateT)),min(as_date(effort.in$DateT)), units='days')+1)` days during the mooring cruise (`r min(as_date(effort.in$DateT))` – `r max(as_date(effort.in$DateT))`). In total, there were `r effort %>% filter(Effort_type=="On effort" & Vessel_act== "Transit/transect") %>% pull(total_hours)` hours of full survey effort which occurred while transiting between mooring stations and along dedicated marine mammal survey transects, and `r effort %>% filter(Effort_type=="On effort" & Vessel_act != "Transit/transect") %>% pull(total_hours) %>%  sum()` hours of limited/opportunistic effort which occurred during mooring station operations and poor weather conditions.
+``` {r SAR results, echo= FALSE, results = 'asis',}
+SAR <-sightsummary %>% filter(SAR =="Y"& ID_cert == "Definite")
+
+# Initialize an empty list to store dataframes
+texts <- list()
+
+for( i in SAR$Species) {
+  SAR.text <- SAR %>%  filter(Species == i)
+  
+  text <- paste0(SAR.text$Species," (",SAR.text$count," confirmed sightings)")
+  
+   # Store the dataframe in the list
+  texts[[length(texts) + 1]] <- text
+}
+
+if ("North Atlantic right whale" %in% sightsummary$Species){
+  narw_count <- sightsummary$count[sightsummary$Species=="North Atlanic right whale"]
+}else {
+    narw_count <- "No"
+}
+```
+\
+There were `r sightsummary %>% pull(count) %>% sum()` unique sightings of cetaceans, pinnipeds, and fish and sharks recorded during the cruise (Table 1, Figures 1-5). `r length(sightsummary %>% filter(Group %in% c("Dolphin", "Baleen","BeakedSp", "Pilot")) %>%pull(Species) %>% unique())` different cetacean species were identified, along with many sightings of unidentified whales and dolphins. `r sightsummary %>% filter(Group %in% c("Baleen")& ID_cert == "Definite") %>% arrange(desc(count)) %>% slice(1) %>% pull(Species)`s were the most commonly encountered baleen whale species, with `r sightsummary %>% filter(Group %in% c("Baleen")& ID_cert == "Definite") %>% arrange(desc(count)) %>% slice(1) %>% pull(count)` confirmed sightings. Among odontocetes, `r sightsummary %>% filter(Group %in% c("Dolphin","BeakedSp", "Pilot")& ID_cert == "Definite") %>% arrange(desc(count)) %>% slice(1) %>% pull(Species)` were the most commonly encountered species. Non-cetacean sightings included `r sightsummary %>% filter(Group %in% c("Fish","Seal", "Turtle")& ID_cert == "Definite") %>% pull(Species)`. There were several sightings of species at risk, including `r texts`. `r narw_count` North Atlantic right whale(s) were sighted.
+\
+\
+All survey data including effort, environmental conditions, sightings, and photographs will be archived and maintained by Team Whale. Information on marine mammal sightings will additionally be entered in the Whale Sightings Database maintained by DFO Maritimes. Following the cruise, baleen whale sightings with confirmed species ID will be submitted to WhaleInsight, along with the vessel track.
+
+\pagebreak
+
+**Table 1.** Summary of cetacean, pinniped, and fish sightings. The number of distinct sightings at each species ID certainty level is provided (note that the number of individuals in each sighting not shown here).
+
+``` {r sightings table, echo=FALSE}
+sightsummary %>%
+  select(Species, ID_cert, count) %>% 
+  pivot_wider(names_from = ID_cert, values_from = count) %>% 
+  mutate(across(everything(), ~replace_na(., 0))) %>% 
+  select(Species, Definite,Probable, Possible, "NA") %>% 
+  arrange(Species) %>% 
+  flextable() %>%
+  set_table_properties(layout = "autofit", width = 1) %>%
+  theme_booktabs() %>% 
+  font(fontname = "Segoe UI")
+```
+
+\pagebreak
+
+```{r map prep, echo=FALSE}
+
+# set up sightings data for mapping
+sightlocs<-sightcsv %>% 
+  mutate(latdeg = str_extract(as.character(Start_pos), "[^d]+"),
+         latMm = str_extract(as.character(Start_pos), "(?<=d)(.*?)(?=N)"),
+         londeg = str_extract(as.character(Start_pos), "(?<= )(.*?)(?=d)"),
+         lonMm = str_extract(as.character(Start_pos), "[^d]+(?=W$)")) %>% 
+  mutate(y = as.numeric(latdeg)+(as.numeric(latMm)/60),
+         x = as.numeric(londeg)+(as.numeric(lonMm)/60)) %>% 
+  mutate(Species = recode(Species,"Unknown whale" = "Unidentified whale", "Unknown dolphin" = "Unidentified dolphin",
+                          "Unknown shark" = "Unidentified shark", "Unknown seal" = "Unidentified seal")) %>% 
+  transmute(DateT, Sighting_no, y, x, Species, ID_cert, ID_cert_group, Group)
+
+##### PREP THE MAP ####
+
+# prepare map data
+
+# get region polygon
+reg <- map_data("world2Hires") %>% 
+  subset(region %in% c('Canada', 'USA')) %>% 
+  mutate(long = (360 - long)*-1) %>% 
+  mutate(x = long, y = lat)
+
+# read in bathy data
+bf<-readRDS(here("bathy.RDS"))
+bf$z[bf$z>0]<-500
+bf$z[bf$z<(-5000)]<--5000
+
+# load shapefiles for MPAs & critical habitat
+gullympa <- read_sf(r"(R:\Science\CetaceanOPPNoise\CetaceanOPPNoise_2\shapefiles\ProtectedAreas\DFO\Gully\Gully_MPA.shp)")
+nbwCH<-read_sf(r"(R:\Science\CetaceanOPPNoise\CetaceanOPPNoise_2\shapefiles\SAR_CH\NBW_CH\NorthernBottlenoseWhale_CH.shp)")
+narwCH<-read_sf(r"(R:\Science\CetaceanOPPNoise\CetaceanOPPNoise_2\shapefiles\SAR_CH\NARW_CH\NARW_CH.shp)")
+#fcbbAOI<-read_sf(here("shapefiles","FCBB_AOI_WGS1984","FCBB_AOI_WGS1984.shp"))
+allMPAs<-read_sf(r"(R:\Science\CetaceanOPPNoise\CetaceanOPPNoise_2\shapefiles\ProtectedAreas\DFO\OA_MPAs\EastCan_MPAS.shp)")
+
+# read in cruise track csv files
+tbl <- read_csv(paste0(r"(R:\Science\CetaceanOPPNoise\CetaceanOPPNoise_1\Field_Data\)",params$year,"\\",params$cruise_no,"\\NAV\\ALL-",params$cruise_no,".csv"),show_col_types = FALSE)
+```
+
+```{r map-all sightings, echo=FALSE, fig.width= 7.5, fig.height=6}
+
+theme_set(theme_bw())
+
+ggplot() +
+  
+  geom_raster(data=bf, aes(x=x, y=y, fill=z)) +
+  scale_fill_distiller(palette="Blues",guide = 'none') +
+  
+  # add land region
+  geom_polygon(data = reg, aes(x = x, y = y, group = group), 
+               color="grey50", fill="grey80") +
+  
+  # add MPAs
+  geom_sf(data=allMPAs, colour=NA, fill="darkgreen", alpha=0.3) +
+  geom_sf(data=allMPAs, colour=NA, fill="grey10", alpha=0.3, show.legend="fill") +
+ 
+  # add NBW CH shapefile
+# geom_sf(data=nbwCH, colour=NA, fill="darkblue", alpha=0.3) +
+  
+  # add NARW CH shapefile
+  geom_sf(data=narwCH, colour=NA, fill="darkblue", alpha=0.3) +
+ 
+  
+# add cruise track
+geom_path(data=tbl, aes(x=longitude, y=latitude),
+          color="grey50") +
+  
+  new_scale_fill() +
+  
+  # add sightings data
+  geom_point(data = sightlocs, aes(x = x*-1, y = y), 
+             #shape=factor(ID_cert_group)), 
+             size=2, stroke=0.5, shape=21, fill='#000080', alpha=0.4) +
+  
+  # set map limits
+  coord_sf(xlim = c(-68, -55), ylim = c(40, 48), expand = FALSE) +
+  
+  # format axes
+  ylab("Latitude") + 
+  xlab("Longitude") +
+  theme(panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        text = element_text(size = 10),
+        legend.text = element_text(size = 9),
+        legend.title = element_text(size = 10),
+        legend.position.inside =c(.83,.21))
+```
+\
+\
+**Figure 1.** Cruise track and locations of all sightings recorded during marine mammal survey effort.
+
+\pagebreak
+
+```{r map - baleen whales, echo=FALSE, fig.width= 7.5, fig.height=6}
+# select sighting group
+sightlocs1<-sightlocs %>% 
+  filter(Group == 'Baleen'|Group=='UnkWhale') %>% 
+  mutate(Species=as_factor(Species)) %>% 
+  
+  group_by(Group) %>%
+  arrange(Group, Species) %>%
+  mutate(Species = factor(Species, levels = unique(Species))) %>%
+  ungroup() %>% 
+  
+  arrange(desc(Species)) %>% 
+  arrange(desc(ID_cert_group))
+
+# set color palette
+SpCols = c('#FFFFFF','#00f5ff','#006b00','#e41a1c','#ffff33','#000080')
+
+theme_set(theme_bw())
+
+ggplot() +
+
+  geom_raster(data=bf, aes(x=x, y=y, fill=z)) +
+  scale_fill_distiller(palette="Blues",guide = 'none') +
+  
+  # add land region
+  geom_polygon(data = reg, aes(x = x, y = y, group = group), 
+               color="grey50", fill="grey80") +
+  
+  # add MPAs
+  geom_sf(data=allMPAs, colour=NA, fill="darkgreen", alpha=0.3) +
+  geom_sf(data=allMPAs, colour=NA, fill="grey10", alpha=0.3, show.legend="fill") +
+  
+  # add NARW CH shapefile
+  geom_sf(data=narwCH, colour=NA, fill="darkblue", alpha=0.3) +
+  
+  # add cruise track
+  
+  geom_path(data=tbl, aes(x=longitude, y=latitude),
+            color="grey50") +
+  new_scale_fill() +
+  
+  # add sightings data
+  geom_point(data = sightlocs1, aes(x = x*-1, y = y, fill=Species), 
+             size=2, stroke=0.5, shape=21) +
+  scale_fill_manual(values = SpCols) +
+  
+  # set map limits
+  coord_sf(xlim = c(-68, -55), ylim = c(40, 48), expand = FALSE) +
+  
+  # format axes
+  ylab("Latitude") + 
+  xlab("Longitude") +
+  theme(panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        text = element_text(size = 10),
+        legend.text = element_text(size = 9),
+        legend.title = element_text(size = 10),
+        legend.position=c(.80,.2))
+```
+\
+\
+**Figure 2.** Cruise track and locations of baleen whale sightings (including those with definite, probable, and possible species IDs and unidentified whales).
+
+```{r map - small odontocetes, echo=FALSE, fig.width= 7.5, fig.height=6}
+# select sighting group
+sightlocs2<-sightlocs %>% 
+  filter(Group == 'Dolphin'|Group=='Pilot'|Group=='UnkDol') %>%
+    mutate(Species=as_factor(Species)) %>% 
+   
+  group_by(Group) %>%
+  arrange(Group, Species) %>%
+  mutate(Species = factor(Species, levels = unique(Species))) %>%
+  ungroup() %>% 
+  
+  arrange(Species)
+
+# set color palette
+SpCols2 = c('#FFFFFF','#00f5ff','#ffff33','#8a2be2','#ff7f00','#006b00','#000080','#ff00ff','#e41a1c')
+
+theme_set(theme_bw())
+
+ggplot() +
+  
+  geom_raster(data=bf, aes(x=x, y=y, fill=z)) +
+  scale_fill_distiller(palette="Blues",guide = 'none') +
+  
+  # add land region
+  geom_polygon(data = reg, aes(x = x, y = y, group = group), 
+               color="grey50", fill="grey80") +
+  
+  # add MPAs
+  geom_sf(data=allMPAs, colour=NA, fill="darkgreen", alpha=0.3) +
+  geom_sf(data=allMPAs, colour=NA, fill="grey10", alpha=0.3, show.legend="fill") +
+  
+  # add NARW CH shapefile
+  geom_sf(data=narwCH, colour=NA, fill="darkblue", alpha=0.3) +
+  
+  # add cruise track
+  geom_path(data=tbl, aes(x=longitude, y=latitude),
+            color="grey50") +
+  
+  new_scale_fill() +
+  
+  # add sightings data
+  geom_point(data = sightlocs2, aes(x = x*-1, y = y, fill=Species), 
+                                    #shape=factor(ID_cert_group)),
+                                    size=2, stroke=0.5, shape=21) +
+  
+  scale_fill_manual(values = SpCols2) +
+  
+  # set map limits
+  coord_sf(xlim = c(-68, -55), ylim = c(40, 48), expand = FALSE) +
+  
+  # format axes
+  ylab("Latitude") + 
+  xlab("Longitude") +
+  theme(panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        text = element_text(size = 10),
+        legend.text = element_text(size = 9),
+        legend.title = element_text(size = 10),
+        legend.position=c(.80,.27))
+```
+\
+\
+
+**Figure 3.** Cruise track and locations of dolphin and pilot whale sightings (including those with definite, probable, and possible species IDs and unidentified dolphins).
+
+```{r map-beaked whale, echo=FALSE, fig.width= 7.5, fig.height=6}
+# select sighting group
+sightlocs3<-sightlocs %>% 
+  filter(Group == 'BeakedSp') %>% 
+  mutate(Species=as_factor(Species)) %>% 
+  
+  group_by(Group) %>%
+  arrange(Group, Species) %>%
+  mutate(Species = factor(Species, levels = unique(Species))) %>%
+  ungroup() %>% 
+  
+  arrange(desc(Species))
+
+# set color palette
+SpCols3 = c('#00f5ff','#000080','#e41a1c')
+
+theme_set(theme_bw())
+
+ggplot() +
+  
+  geom_raster(data=bf, aes(x=x, y=y, fill=z)) +
+  scale_fill_distiller(palette="Blues",guide = 'none') +
+  
+  # add land region
+  geom_polygon(data = reg, aes(x = x, y = y, group = group), 
+               color="grey50", fill="grey80") +
+  
+  # add MPAs
+  geom_sf(data=allMPAs, colour=NA, fill="darkgreen", alpha=0.3) +
+  geom_sf(data=allMPAs, colour=NA, fill="grey10", alpha=0.3, show.legend="fill") +
+  
+  # add NARW CH shapefile
+  geom_sf(data=narwCH, colour=NA, fill="darkblue", alpha=0.3) +
+ 
+  # add cruise track
+  geom_path(data=tbl, aes(x=longitude, y=latitude),
+            color="grey50") +
+  
+  new_scale_fill() +
+  
+  # add sightings data
+  geom_point(data = sightlocs3, aes(x = x*-1, y = y, fill=Species), 
+                                    size=2, stroke=0.5, shape=21) +
+               
+  scale_fill_manual(values = SpCols3) +
+  
+  # set map limits
+  coord_sf(xlim = c(-68, -55), ylim = c(40, 48), expand = FALSE) +
+  
+  # format axes
+  ylab("Latitude") + 
+  xlab("Longitude") +
+  theme(panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        text = element_text(size = 10),
+        legend.text = element_text(size = 9),
+        legend.title = element_text(size = 10),
+        legend.position=c(.80,.18))
+
+```
+\
+\
+**Figure 4.** Cruise track and locations of beaked and sperm whale sightings (including those with definite, probable, and possible species IDs).
+
+```{r map-others, echo=FALSE, fig.width= 7.5, fig.height=6}
+# select sighting group
+sightlocs4<-sightlocs %>% 
+  filter(Group %in% c("Fish","Seal","Turtle","Other")) %>% 
+  
+  group_by(Group) %>%
+  arrange(Group, Species) %>%
+  mutate(Species = factor(Species, levels = unique(Species))) %>%
+  ungroup() %>% 
+  
+  arrange(Species)
+
+# set color palette
+SpCols4 = c('#FFFFFF','#00f5ff','#ffff33','#8a2be2','#ff7f00','#006b00','#000080','#ff00ff','#e41a1c')
+
+theme_set(theme_bw())
+
+ggplot() +
+  
+  geom_raster(data=bf, aes(x=x, y=y, fill=z)) +
+  scale_fill_distiller(palette="Blues",guide = 'none') +
+  
+  # add land region
+  geom_polygon(data = reg, aes(x = x, y = y, group = group), 
+               color="grey50", fill="grey80") +
+  
+  # add MPAs
+  geom_sf(data=allMPAs, colour=NA, fill="darkgreen", alpha=0.3) +
+  geom_sf(data=allMPAs, colour=NA, fill="grey10", alpha=0.3, show.legend="fill") +
+  
+ 
+  # add NARW CH shapefile
+  geom_sf(data=narwCH, colour=NA, fill="darkblue", alpha=0.3) +
+  
+  # add cruise track
+  geom_path(data=tbl, aes(x=longitude, y=latitude),
+            color="grey50") +
+  
+  new_scale_fill() +
+  
+  # add sightings data
+  geom_point(data = sightlocs4, aes(x = x*-1, y = y, fill=Species), 
+             #shape=factor(ID_cert_group)), 
+             size=2, stroke=0.5, shape=21) +
+  
+  scale_fill_manual(values = SpCols4) +
+  #scale_shape_manual(values = c(16,1),guide = 'none') +
+  
+  # set map limits
+  coord_sf(xlim = c(-68, -55), ylim = c(40, 48), expand = FALSE) +
+  
+  # format axes
+  ylab("Latitude") + 
+  xlab("Longitude") +
+  theme(panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        text = element_text(size = 10),
+        legend.text = element_text(size = 9),
+        legend.title = element_text(size = 10),
+        legend.position=c(.83,.21))
+```
+\
+\
+**Figure 5.** Cruise track and locations of seal, shark, turtles and other fish sightings (including those with definite, probable, and possible species IDs and unidentified seals,sharks and turtles).
