@@ -33,7 +33,7 @@ render_report = function(
                       cruise_no = cruise_no,
                       MMO_type = MMO_type,
                       laptop_used = laptop_used,
-                      tablet_used = tablet_used,
+                      tablet_used = tablet_used
                     ),
                     output_file = paste0(r"(R:\Science\CetaceanOPPNoise\CetaceanOPPNoise_1\Field_Data\)",year,"\\",cruise_no,
                                                 "\\MMO\\","MMO_summary_report_", Sys.Date(), ".docx"))
