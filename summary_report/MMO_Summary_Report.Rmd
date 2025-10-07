@@ -1,5 +1,6 @@
 ---
 title: "Marine Mammal Summary Report"
+subtitle: "For Internal Use Only"
 author: "Team Whale"
 date: 'Date created: `r Sys.Date()`'
 output:
