@@ -186,7 +186,8 @@ narwCH<-read_sf(r"(R:\Science\CetaceanOPPNoise\CetaceanOPPNoise_2\shapefiles\SAR
 allMPAs<-read_sf(r"(R:\Science\CetaceanOPPNoise\CetaceanOPPNoise_2\shapefiles\ProtectedAreas\DFO\OA_MPAs\EastCan_MPAS.shp)")
 
 # read in cruise track csv files
-tbl <- read_csv(paste0(r"(R:\Science\CetaceanOPPNoise\CetaceanOPPNoise_1\Field_Data\)",params$year,"\\",params$cruise_no,"\\NAV\\ALL-",params$cruise_no,".csv"),show_col_types = FALSE)
+tbl <- read_csv(paste0(r"(R:\Science\CetaceanOPPNoise\CetaceanOPPNoise_1\Field_Data\)",params$year,"\\",params$cruise_no,"\\NAV\\ALL-",params$cruise_no,".csv"),show_col_types = FALSE) %>% 
+  rename_with(tolower)
 ```
 
 ```{r map-all sightings, echo=FALSE, fig.width= 7.5, fig.height=6}
